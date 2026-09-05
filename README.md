@@ -28,7 +28,7 @@ Live **EPEX Spot Belgium** electricity prices in Home Assistant. Know exactly wh
 
 1. Open HACS in Home Assistant
 2. Go to **Integrations** → click the three dots (⋮) → **Custom repositories**
-3. Add `https://github.com/saipavangit21/smartprice-ha` as an **Integration**
+3. Add `https://github.com/SymonsThomas/smartprice-ha` as an **Integration**
 4. Search for **SmartPrice** and click Install
 5. Restart Home Assistant
 6. Go to **Settings → Devices & Services → Add Integration** → search **SmartPrice Belgium**
