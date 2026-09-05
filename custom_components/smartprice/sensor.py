@@ -53,6 +53,10 @@ async def async_setup_entry(
         [
             SmartPriceCurrentMwhSensor(coordinator, entry),
             SmartPriceCurrentKwhSensor(coordinator, entry),
+            SmartPriceAveragePriceSensor(coordinator, entry),
+            SmartPriceLowestPriceSensor(coordinator, entry),
+            SmartPriceHighestPriceSensor(coordinator, entry),
+            SmartPricePricesSensor(coordinator, entry),
             SmartPriceLevelSensor(coordinator, entry),
             SmartPriceCheapestHourSensor(coordinator, entry),
             SmartPriceCheapestPriceSensor(coordinator, entry),
@@ -86,6 +90,11 @@ class SmartPriceCoordinator(DataUpdateCoordinator):
             ) as resp:
                 cheapest = await resp.json()
 
+            async with self._session.get(
+                f"{API_BASE}/prices/today", timeout=aiohttp.ClientTimeout(total=10)
+            ) as resp:
+                today = await resp.json()
+                
             gas = {}
             try:
                 async with self._session.get(
@@ -95,7 +104,7 @@ class SmartPriceCoordinator(DataUpdateCoordinator):
             except Exception:
                 pass
 
-            return {"current": current, "cheapest": cheapest, "gas": gas}
+            return {"current": current, "cheapest": cheapest, "today": today, "gas": gas}
         except aiohttp.ClientError as err:
             raise UpdateFailed(f"SmartPrice API error: {err}") from err
 
@@ -134,16 +143,15 @@ class SmartPriceCurrentMwhSensor(SmartPriceBaseSensor):
     @property
     def native_value(self):
         data = self.coordinator.data or {}
-        return data.get("current", {}).get("price_eur_mwh")
+        return data.get("current", {}).get("current", {}).get("price_eur_mwh")
 
     @property
     def extra_state_attributes(self):
         data = self.coordinator.data or {}
-        current = data.get("current", {})
-        mwh = current.get("price_eur_mwh")
+        current = data.get("current", {}).get("current", {})
         return {
-            "price_level": _price_level(mwh),
-            "is_negative": mwh is not None and mwh < 0,
+            "price_level": current.get("price_category", "").upper(),
+            "is_negative": current.get("is_negative"),
             "unit": "EUR/MWh",
             "source": "EPEX Spot Belgium via SmartPrice.be",
         }
@@ -155,7 +163,6 @@ class SmartPriceCurrentKwhSensor(SmartPriceBaseSensor):
     _attr_name = "Current Price (c€/kWh)"
     _attr_icon = "mdi:lightning-bolt-circle"
     _attr_native_unit_of_measurement = "EUR/kWh"
-    _attr_device_class = SensorDeviceClass.MONETARY
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 4
 
@@ -166,21 +173,153 @@ class SmartPriceCurrentKwhSensor(SmartPriceBaseSensor):
     @property
     def native_value(self):
         data = self.coordinator.data or {}
-        mwh = data.get("current", {}).get("price_eur_mwh")
-        if mwh is None:
-            return None
-        return round(mwh / 1000, 5)
+        return data.get("current", {}).get("current", {}).get("price_eur_kwh")
 
     @property
     def extra_state_attributes(self):
         data = self.coordinator.data or {}
-        mwh = data.get("current", {}).get("price_eur_mwh")
+        current = data.get("current", {}).get("current", {})
         return {
-            "price_eur_mwh": mwh,
-            "price_level": _price_level(mwh),
+            "price_eur_mwh": current.get("price_eur_mwh"),
+            "price_level": current.get("price_category", "").upper(),
         }
 
 
+class SmartPriceAveragePriceSensor(SmartPriceBaseSensor):
+    _attr_name = "Average Price (c€/kWh)"
+    _attr_icon = "mdi:currency-eur"
+    _attr_native_unit_of_measurement = "EUR/kWh"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 4
+    
+    @property
+    def unique_id(self):
+        return f"{self._entry.entry_id}_average_price"
+    
+    @property
+    def native_value(self):
+        data = self.coordinator.data or {}
+        today = data.get("today", {}).get("stats", {}).get("today", {})
+        val = today.get("avg")
+        if val is None:
+            return None
+        return round(val / 1000, 5)
+    
+    @property
+    def extra_state_attributes(self):
+        data = self.coordinator.data or {}
+        tomorrow = data.get("today", {}).get("stats", {}).get("tomorrow", {})
+        return tomorrow or {}
+
+
+class SmartPriceLowestPriceSensor(SmartPriceBaseSensor):
+    _attr_name = "Lowest Price (c€/kWh)"
+    _attr_icon = "mdi:currency-eur"
+    _attr_native_unit_of_measurement = "EUR/kWh"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 4
+    
+    @property
+    def unique_id(self):
+        return f"{self._entry.entry_id}_lowest_price"
+    
+    @property
+    def native_value(self):
+        data = self.coordinator.data or {}
+        today = data.get("today", {}).get("stats", {}).get("today", {})
+        val = today.get("min")
+        if val is None:
+            return None
+        return round(val / 1000, 5)
+    
+    @property
+    def extra_state_attributes(self):
+        data = self.coordinator.data or {}
+        tomorrow = data.get("today", {}).get("stats", {}).get("tomorrow", {})
+        return tomorrow or {}
+
+
+class SmartPriceHighestPriceSensor(SmartPriceBaseSensor):
+    _attr_name = "Highest Price (c€/kWh)"
+    _attr_icon = "mdi:currency-eur"
+    _attr_native_unit_of_measurement = "EUR/kWh"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 4
+    
+    @property
+    def unique_id(self):
+        return f"{self._entry.entry_id}_highest_price"
+    
+    @property
+    def native_value(self):
+        data = self.coordinator.data or {}
+        today = data.get("today", {}).get("stats", {}).get("today", {})
+        val = today.get("max")
+        if val is None:
+            return None
+        return round(val / 1000, 5)
+    
+    @property
+    def extra_state_attributes(self):
+        data = self.coordinator.data or {}
+        tomorrow = data.get("today", {}).get("stats", {}).get("tomorrow", {})
+        return tomorrow or {}
+
+
+import homeassistant.util.dt as dt_util
+class SmartPricePricesSensor(SmartPriceBaseSensor):
+    """Sensor die alle prijzen in de attributen stopt voor grafieken met correcte tijdzone."""
+
+    _attr_name = "All Prices"
+    _attr_icon = "mdi:chart-timeline-variant"
+    _attr_native_unit_of_measurement = "EUR/kWh"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 4
+
+    @property
+    def unique_id(self):
+        return f"{self._entry.entry_id}_all_prices"
+
+    @property
+    def native_value(self):
+        data = self.coordinator.data or {}
+        return data.get("current", {}).get("current", {}).get("price_eur_kwh")
+
+    @property
+    def extra_state_attributes(self):
+        data = self.coordinator.data or {}
+        raw_prices = data.get("today", {}).get("data", [])
+        
+        processed_prices = []
+        for item in raw_prices:
+            ts = item.get("timestamp", "")
+            
+            # We zetten de UTC-string om naar een echt datetime-object
+            utc_dt = dt_util.parse_datetime(ts)
+            
+            if utc_dt:
+                # Home Assistant zet de tijd automatisch om naar de tijdzone van je HASS-installatie (bijv. UTC+2)
+                local_dt = dt_util.as_local(utc_dt)
+                # Dit genereert automatisch de perfecte lokale string: "2026-09-05T00:00:00+02:00"
+                local_iso = local_dt.isoformat()
+                # Maak een nette leesbare tijd voor eventueel intern gebruik: "00:00" of "23:45"
+                time_label = local_dt.strftime("%H:%M")
+            else:
+                local_iso = ts
+                time_label = item.get("hour_label", "")
+
+            # Kopieer het item en voeg de gegarandeerd kloppende datums toe
+            new_item = dict(item)
+            new_item["time_label"] = time_label
+            new_item["local_iso"] = local_iso
+            processed_prices.append(new_item)
+        
+        return {
+            "prices": processed_prices,
+            "source": "EPEX Spot via SmartPrice.be"
+        }
+        
+        
 class SmartPriceLevelSensor(SmartPriceBaseSensor):
     """Price level: VERY_LOW / LOW / NORMAL / HIGH / VERY_HIGH.
     Use this in automations to trigger appliances at LOW/VERY_LOW."""
@@ -195,8 +334,8 @@ class SmartPriceLevelSensor(SmartPriceBaseSensor):
     @property
     def native_value(self):
         data = self.coordinator.data or {}
-        mwh = data.get("current", {}).get("price_eur_mwh")
-        return _price_level(mwh)
+        current = data.get("current", {}).get("current", {})
+        return current.get("price_category", "").upper()
 
     @property
     def extra_state_attributes(self):
@@ -221,90 +360,85 @@ class SmartPriceCheapestHourSensor(SmartPriceBaseSensor):
     @property
     def unique_id(self):
         return f"{self._entry.entry_id}_cheapest_hour"
-
+        
     @property
     def native_value(self):
         data = self.coordinator.data or {}
-        hours = data.get("cheapest", {}).get("cheapest", [])
+        hours = data.get("cheapest", {}).get("cheapest_hours", [])
         if not hours:
             return None
-        best = hours[0]
-        h = best.get("hour")
-        if h is None:
-            return None
-        return f"{int(h):02d}:00"
-
+        return hours[0].get("hour_label", None)
+        
     @property
     def extra_state_attributes(self):
         data = self.coordinator.data or {}
-        hours = data.get("cheapest", {}).get("cheapest", [])
+        hours = data.get("cheapest", {}).get("cheapest_hours", [])
         top5 = []
         for h in hours[:5]:
-            hour = h.get("hour")
-            price = h.get("price_eur_mwh")
             top5.append({
-                "time": f"{int(hour):02d}:00" if hour is not None else None,
-                "price_eur_mwh": price,
+                "time": h.get("hour_label"),
+                "price_eur_mwh": h.get("price_eur_mwh"),
+                "price_eur_kwh": h.get("price_eur_kwh"),
                 "day": h.get("day", "today"),
             })
-        return {"top_5_cheap_hours": top5}
-
-
+            return {"top_5_cheap_hours": top5}
+            
 class SmartPriceCheapestPriceSensor(SmartPriceBaseSensor):
     """Price at the next cheapest upcoming hour (€/MWh)."""
-
     _attr_name = "Cheapest Price Today"
     _attr_icon = "mdi:tag-check-outline"
     _attr_native_unit_of_measurement = "EUR/MWh"
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 1
-
+    
     @property
     def unique_id(self):
         return f"{self._entry.entry_id}_cheapest_price"
-
+        
+    @property
+    def unique_id(self):
+        return f"{self._entry.entry_id}_cheapest_price"
+        
     @property
     def native_value(self):
         data = self.coordinator.data or {}
-        hours = data.get("cheapest", {}).get("cheapest", [])
+        hours = data.get("cheapest", {}).get("cheapest_hours", [])
         if not hours:
             return None
         return hours[0].get("price_eur_mwh")
-
+        
     @property
     def extra_state_attributes(self):
         data = self.coordinator.data or {}
-        current_mwh = data.get("current", {}).get("price_eur_mwh")
-        hours = data.get("cheapest", {}).get("cheapest", [])
-        cheapest_mwh = hours[0].get("price_eur_mwh") if hours else None
+        current_mwh = data.get("current", {}).get("current", {}).get("price_eur_mwh")
+        hours = data.get("cheapest", {}).get("cheapest_hours", [])
+        cheapest = hours[0] if hours else None
+        cheapest_mwh = cheapest.get("price_eur_mwh") if cheapest else None
         saving = None
         if current_mwh is not None and cheapest_mwh is not None:
             saving = round(current_mwh - cheapest_mwh, 1)
-        return {
-            "saving_vs_now_eur_mwh": saving,
-            "price_level": _price_level(cheapest_mwh),
-        }
-
-
+            return {
+                "saving_vs_now_eur_mwh": saving,
+                "price_level": cheapest.get("price_category", "").upper() if cheapest else "UNKNOWN",}
+                
 class SmartPriceGasSensor(SmartPriceBaseSensor):
     """Live TTF gas price (€/MWh)."""
-
     _attr_name = "Gas Price TTF"
     _attr_icon = "mdi:fire"
     _attr_native_unit_of_measurement = "EUR/MWh"
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 1
-
+    
     @property
     def unique_id(self):
         return f"{self._entry.entry_id}_gas_price"
-
+        
     @property
     def native_value(self):
         data = self.coordinator.data or {}
         gas = data.get("gas", {})
         return gas.get("ttf", {}).get("price") or gas.get("price_eur_mwh")
-
+        
     @property
     def extra_state_attributes(self):
         data = self.coordinator.data or {}

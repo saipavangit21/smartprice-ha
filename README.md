@@ -13,6 +13,10 @@ Live **EPEX Spot Belgium** electricity prices in Home Assistant. Know exactly wh
 |--------|-------------|----------|
 | `sensor.smartprice_current_price_eur_mwh` | Live EPEX price in €/MWh | Dashboard display |
 | `sensor.smartprice_current_price_c_kwh` | Same price in €/kWh | Energy dashboard |
+| `sensor.smartprice_average_price` | Average price today in €/kWh | Energy dashboard |
+| `sensor.smartprice_lowest_price` | Lowest price in €/kWh | Energy dashboard |
+| `sensor.smartprice_highest_price` | Highest price in €/kWh | Energy dashboard |
+| `sensor.smartprice_all_prices` | All prices for every 15min from today and tomorrow in €/kWh | Energy dashboard |
 | `sensor.smartprice_price_level` | VERY_LOW / LOW / NORMAL / HIGH / VERY_HIGH | Automation trigger |
 | `sensor.smartprice_cheapest_hour_today` | Time of cheapest upcoming hour (HH:MM) | Schedule EV charging |
 | `sensor.smartprice_cheapest_price_today` | Price at cheapest upcoming hour | Dashboard |
@@ -24,7 +28,7 @@ Live **EPEX Spot Belgium** electricity prices in Home Assistant. Know exactly wh
 
 1. Open HACS in Home Assistant
 2. Go to **Integrations** → click the three dots (⋮) → **Custom repositories**
-3. Add `https://github.com/saipavangit21/smartprice-ha` as an **Integration**
+3. Add `https://github.com/SymonsThomas/smartprice-ha` as an **Integration**
 4. Search for **SmartPrice** and click Install
 5. Restart Home Assistant
 6. Go to **Settings → Devices & Services → Add Integration** → search **SmartPrice Belgium**
@@ -100,6 +104,37 @@ entities:
     name: Cheapest price today
   - entity: sensor.smartprice_gas_price_ttf
     name: Gas price (TTF)
+```
+---
+
+## Dashboard card (apexcharts-card)
+
+```yaml
+
+- type: grid
+  cards:
+    - type: heading
+      heading_style: title
+      heading: Energieprijzen vandaag/morgen
+    - type: custom:apexcharts-card
+      header:
+        show: true
+        title: Stroomprijzen per kWh
+        show_states: true
+        colorize_states: true
+      graph_span: 2d
+      span:
+        start: day
+      series:
+        - entity: sensor.smartprice_belgium_all_prices
+          stroke_width: 2
+          curve: smooth
+          type: area
+          opacity: 0.2
+          data_generator: |
+            return entity.attributes.prices.map((item) => {
+              return [new Date(item.local_iso).getTime(), item.price_eur_kwh];
+                  });
 ```
 
 ---
